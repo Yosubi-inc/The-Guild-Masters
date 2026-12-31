@@ -2103,7 +2103,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                     }}
                     onClick={signOut}
                   >
-                    Leave the guild (reset demo)
+                    {usingRealBackend ? "Sign out" : "Leave the guild (reset demo)"}
                   </button>
                 </section>
               )}

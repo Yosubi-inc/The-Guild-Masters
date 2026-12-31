@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { stagingGoogleAvailable } from "../supabaseClient.js";
 import { requestStagingEmailAuth, requestStagingGoogleAuth } from "./stagingAuth.js";
 
 export function StagingSignIn({ auth }) {
@@ -38,6 +39,11 @@ export function StagingSignIn({ auth }) {
     setError("");
     setNotice("");
     try {
+      if (!(await stagingGoogleAvailable())) {
+        setError("Google sign-up is awaiting setup on staging.");
+        setPending(false);
+        return;
+      }
       const { error } = await requestStagingGoogleAuth(auth, redirectTo);
       if (!error) return;
       setError(error.message);
