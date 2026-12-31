@@ -20,6 +20,6 @@ The target is a tenant-isolated, white-label marketplace composition, not a cust
 
 ## Staging
 
-The [staging site](https://yosubi-inc.github.io/The-Guild-Masters/) builds from `dev` using GitHub Pages and a dedicated Supabase project. Staging accounts are provisioned by an operator and sign in with email and password. The board accepts F/E barter quests.
+The [staging site](https://yosubi-inc.github.io/The-Guild-Masters/) builds from `dev` using GitHub Pages and a dedicated Supabase project. It supports email and password accounts with email confirmation, plus Google OAuth when the staging provider is configured. The board accepts F/E barter quests.
 
 The Pages workflow reads the staging URL and publishable key from GitHub Actions variables. Database migrations and staging policy are applied separately. `server/staging/barter_only.sql` is specific to the dedicated staging database and blocks paid postings and ID uploads there. The SQL regression test at `server/supabase/tests/barter_quest.sql` uses temporary fixtures in a transaction and rolls them back.

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { barterStaging, supabase, supabaseEnabled } from "../supabaseClient.js";
+import { StagingSignIn } from "./StagingSignIn.jsx";
 
 const SupabaseAuthContext = createContext(null);
 
@@ -22,8 +23,7 @@ export function SupabaseAuthGate({ children }) {
     [onboardAge, setOnboardAge] = useState(false),
     [onboardName, setOnboardName] = useState(""),
     [idFile, setIdFile] = useState(null),
-    [onboardError, setOnboardError] = useState(""),
-    [signInError, setSignInError] = useState("");
+    [onboardError, setOnboardError] = useState("");
 
   let loadProfile = async (userId) => {
     let { data } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
@@ -77,30 +77,7 @@ export function SupabaseAuthGate({ children }) {
             Real quests. Real neighbors. Real progression. Sign in to begin.
           </p>
           {barterStaging ? (
-            <form
-              className="set-grid"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                setSignInError("");
-                const credentials = new FormData(event.currentTarget);
-                const { error } = await supabase.auth.signInWithPassword({
-                  email: credentials.get("email"),
-                  password: credentials.get("password"),
-                });
-                if (error) setSignInError(error.message);
-              }}
-            >
-              <label>
-                Email
-                <input className="field" name="email" type="email" autoComplete="username" required />
-              </label>
-              <label>
-                Password
-                <input className="field" name="password" type="password" autoComplete="current-password" required />
-              </label>
-              {signInError && <p role="alert" className="fine">{signInError}</p>}
-              <button className="btn gold" type="submit">Sign in to staging</button>
-            </form>
+            <StagingSignIn auth={supabase.auth} />
           ) : (
             <button
               className="btn gold"

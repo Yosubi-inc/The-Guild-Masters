@@ -839,6 +839,11 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
           },
         })),
       signOut = async () => {
+        if (usingRealBackend) {
+          const { error } = await supabaseAuth.signOut();
+          if (error) showToast(error.message);
+          return;
+        }
         try {
           await window.storage.delete("gm:player");
         } catch {}
@@ -884,7 +889,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
             ))}
           </div>
         )}
-        {authScreen !== "app" && (
+        {!usingRealBackend && authScreen !== "app" && (
           <div className="gate">
             <div className="gate-card">
               <div className="crest">✦</div>
@@ -1008,7 +1013,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
             </div>
           </div>
         )}
-        {authScreen === "app" && (
+        {(usingRealBackend || authScreen === "app") && (
           <React.Fragment>
             <div className="banner">
               <Logo />
