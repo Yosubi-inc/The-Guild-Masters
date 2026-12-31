@@ -8,5 +8,6 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 // window.storage/localStorage. Only Supabase Auth + the Admin Console
 // (venues, roles, ID verification) go through this client so far.
 export const supabaseEnabled = Boolean(url && anonKey);
+export const barterStaging = supabaseEnabled && import.meta.env.VITE_BARTER_STAGING === "true";
 
 export const supabase = supabaseEnabled ? createClient(url, anonKey) : null;

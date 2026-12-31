@@ -10,9 +10,6 @@
 import Stripe from "npm:stripe@17";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
-  apiVersion: "2024-06-20",
-});
 
 const XP_PER_RANK: Record<string, number> = { F: 20, E: 35, D: 60, C: 100, B: 160, A: 250, S: 400 };
 
@@ -39,7 +36,7 @@ async function callerProfile(req: Request) {
     .select("*")
     .eq("id", userData.user.id)
     .single();
-  return profile ?? null;
+  return profile ? { profile, userClient } : null;
 }
 
 const corsHeaders = {
@@ -59,8 +56,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  const caller = await callerProfile(req);
-  if (!caller) return json({ error: "unauthenticated" }, 401);
+  const session = await callerProfile(req);
+  if (!session) return json({ error: "unauthenticated" }, 401);
+  const { profile: caller, userClient } = session;
 
   const { posting_id, rating } = await req.json();
   if (!posting_id || !(rating >= 1 && rating <= 5)) {
@@ -77,6 +75,13 @@ Deno.serve(async (req) => {
   if (posting.employer_id !== caller.id) {
     return json({ error: "only the posting's employer may confirm completion" }, 403);
   }
+  if (posting.is_barter) {
+    const { error } = await userClient.rpc("complete_barter_quest", {
+      p_posting_id: posting_id,
+      p_rating: rating,
+    });
+    return error ? json({ error: error.message }, 400) : json({ ok: true });
+  }
   if (posting.status !== "sealed") {
     return json({ error: "posting is not sealed" }, 400);
   }
@@ -84,6 +89,9 @@ Deno.serve(async (req) => {
   const disputed = rating <= 2;
 
   if (!posting.is_barter) {
+    const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
+      apiVersion: "2024-06-20",
+    });
     if (posting.payment_status !== "captured" || !posting.payment_intent_id) {
       return json({ error: "posting has no captured payment to release" }, 400);
     }
@@ -135,8 +143,7 @@ Deno.serve(async (req) => {
   // Credit the real taker's own profile -- otherwise a "real" quest has no
   // real consequence for the taker. Reuses postings.stats (the exact
   // {STAT: points} object already computed at posting-creation time, no
-  // need to recompute) and applies for barter postings too (xp/stats still
-  // awarded, scrip stays 0). Deliberately does not replicate the mock's
+  // need to recompute). Deliberately does not replicate the mock's
   // party-reward-splitting math -- no real party membership backs real
   // postings yet, so the full reward goes to the one real taker.
   const { data: takerProfile } = await admin

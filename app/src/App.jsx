@@ -25,7 +25,7 @@ import { QuestCard } from "./components/QuestCard.jsx";
 import { AdminConsole } from "./components/AdminConsole.jsx";
 import { PostContractPaymentField } from "./components/PostContractPaymentField.jsx";
 import { useSupabaseAuth } from "./auth/SupabaseAuthContext.jsx";
-import { supabase } from "./supabaseClient.js";
+import { barterStaging, supabase } from "./supabaseClient.js";
 import { generateNickname } from "./nickname.js";
 import { questCompletionRewards } from "./questCompletionRewards.js";
   function App() {
@@ -64,7 +64,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
       [noticeDraft, setNoticeDraft] = useState(""),
       [petitionDraft, setPetitionDraft] = useState(""),
       [rankFilter, setRankFilter] = useState("ALL"),
-      [boardTab, setBoardTab] = useState("jobs"),
+      [boardTab, setBoardTab] = useState(barterStaging ? "barter" : "jobs"),
       [sheetStatTab, setSheetStatTab] = useState("STR"),
       [statGainPopup, setStatGainPopup] = useState(null),
       [draftPosting, setDraftPosting] = useState(null),
@@ -205,7 +205,13 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
             ...(S.notifications || []),
           ].slice(0, 50),
         })),
-      currentLevel = levelFromXp(player.xp),
+      liveProfile = supabaseAuth?.profile,
+      characterRank = liveProfile?.rank ?? player.rank,
+      characterXp = liveProfile?.xp ?? player.xp,
+      characterStats = liveProfile?.stats ?? player.stats,
+      characterName = liveProfile?.display_name ?? player.name,
+      characterScrip = liveProfile?.scrip ?? player.scrip,
+      currentLevel = levelFromXp(characterXp),
       unreadNotifications = (player.notifications || []).filter((n) => !n.read).length,
       rankIndex = RANKS.indexOf(player.rank),
       nextRank = RANKS[rankIndex + 1],
@@ -230,12 +236,12 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
           (supabaseAuth.profile.is_steward &&
             RANKS.indexOf(supabaseAuth.profile.rank) >= 4)),
       realCanStewardApprove = (s) =>
-        supabaseAuth.profile.is_admin ||
-        (supabaseAuth.profile.is_steward &&
-          RANKS.indexOf(supabaseAuth.profile.rank) >= 4 &&
-          RANKS.indexOf(s.rank) < 4 &&
-          RANKS.indexOf(supabaseAuth.profile.rank) > RANKS.indexOf(s.rank) &&
-          s.employer_id !== supabaseAuth.profile.id),
+        s.employer_id !== supabaseAuth.profile.id &&
+        (supabaseAuth.profile.is_admin ||
+          (supabaseAuth.profile.is_steward &&
+            RANKS.indexOf(supabaseAuth.profile.rank) >= 4 &&
+            RANKS.indexOf(s.rank) < 4 &&
+            RANKS.indexOf(supabaseAuth.profile.rank) > RANKS.indexOf(s.rank))),
       addAchievements = (s) => {
         let freshlyEarned = s.filter((id) => !player.achievements.includes(id));
         setPlayer((S) => ({
@@ -402,10 +408,12 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
           ));
       },
       reviewPostingReal = async (posting, approve) => {
-        let { data, error } = await supabase.functions.invoke("quest-review", {
-          method: "POST",
-          body: { posting_id: posting.id, approve },
-        });
+        let { data, error } = posting.is_barter
+          ? await supabase.rpc("review_posting", { p_posting_id: posting.id, p_approve: approve })
+          : await supabase.functions.invoke("quest-review", {
+              method: "POST",
+              body: { posting_id: posting.id, approve },
+            });
         if (error || data?.error) {
           return showToast((data && data.error) || error.message);
         }
@@ -564,10 +572,15 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
           ));
       },
       sealPetitionReal = async (posting, petition) => {
-        let { data, error } = await supabase.functions.invoke("quest-seal", {
-          method: "POST",
-          body: { posting_id: posting.id, taker_id: petition.petitioner_id },
-        });
+        let { data, error } = posting.is_barter
+          ? await supabase.rpc("seal_barter_quest", {
+              p_posting_id: posting.id,
+              p_taker_id: petition.petitioner_id,
+            })
+          : await supabase.functions.invoke("quest-seal", {
+              method: "POST",
+              body: { posting_id: posting.id, taker_id: petition.petitioner_id },
+            });
         if (error || data?.error) {
           return showToast((data && data.error) || error.message);
         }
@@ -588,14 +601,16 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
           loadRealBoardData());
       },
       confirmAndReleaseReal = async (posting, rating) => {
-        let { data, error } = await supabase.functions.invoke("quest-complete", {
-          method: "POST",
-          body: { posting_id: posting.id, rating },
-        });
+        let { data, error } = posting.is_barter
+          ? await supabase.rpc("complete_barter_quest", { p_posting_id: posting.id, p_rating: rating })
+          : await supabase.functions.invoke("quest-complete", {
+              method: "POST",
+              body: { posting_id: posting.id, rating },
+            });
         if (error || data?.error) {
           return showToast((data && data.error) || error.message);
         }
-        if (rating <= 2) {
+        if (!posting.is_barter && rating <= 2) {
           await supabase.rpc("raise_dispute", { p_posting_id: posting.id, p_rating: rating });
         }
         (showToast(
@@ -1007,7 +1022,10 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
             <header className="topbar">
               <button
                 className="topbar-left"
-                onClick={() => setTab("sheet")}
+                onClick={() => {
+                  setTab("sheet");
+                  supabaseAuth?.refreshProfile();
+                }}
                 title="Open your profile"
               >
                 {player.avatar ? (
@@ -1017,23 +1035,23 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                 )}
                 <span className="tb-id">
                   <span className="tb-name">
-                    {usingRealBackend ? supabaseAuth.profile.display_name : player.name}
+                    {characterName}
                   </span>
                   <span className="tb-sub">
                     Rank{" "}
                     <b
                       style={{
-                        color: RANK_COLORS[player.rank],
+                        color: RANK_COLORS[characterRank],
                       }}
                     >
-                      {player.rank}
+                      {characterRank}
                     </b>{" "}
                     · Lv {currentLevel}
                   </span>
                 </span>
               </button>
               <div className="topbar-right">
-                <span className="scrip">⛁ {player.scrip} scrip</span>
+                <span className="scrip">⛁ {characterScrip} scrip</span>
                 <span
                   className={"tavern-dot " + (player.atTavern ? "in" : "")}
                   title={player.atTavern ? "At the Tavern" : "Away"}
@@ -1096,7 +1114,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                           setDraftPosting({
                             title: "",
                             desc: "",
-                            rank: usingRealBackend ? supabaseAuth.profile.rank : player.rank,
+                            rank: barterStaging ? "F" : characterRank,
                             type: "Labor",
                             barter: boardTab === "barter",
                             scrip: 50,
@@ -1112,7 +1130,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                       </button>
                     </div>
                   </div>
-                  <div className="subtabs">
+                  {!barterStaging && <div className="subtabs">
                     <button
                       className={"subtab " + (boardTab === "jobs" ? "on" : "")}
                       onClick={() => setBoardTab("jobs")}
@@ -1127,7 +1145,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                     >
                       Barter · trade
                     </button>
-                  </div>
+                  </div>}
                   <p className="lede">
                     {boardTab === "jobs"
                       ? "Contracts posted by your neighbors, hung on the guild pegs. Take what your rank allows; save the rest for later or for a party."
@@ -1653,7 +1671,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                           margin: 0,
                         }}
                       >
-                        {player.name}
+                        {characterName}
                       </h2>
                       <div className="qr-sub">
                         Adventurer of the {player.profile.city}
@@ -1803,7 +1821,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                           />
                         </label>
                       </div>
-                      {supabaseAuth?.session && (
+                      {!barterStaging && supabaseAuth?.session && (
                         <>
                           <p className="fine">
                             Real backend infrastructure (Stripe test mode — no
@@ -1942,11 +1960,11 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                     <div
                       className="rank-seal"
                       style={{
-                        borderColor: RANK_COLORS[player.rank],
-                        color: RANK_COLORS[player.rank],
+                        borderColor: RANK_COLORS[characterRank],
+                        color: RANK_COLORS[characterRank],
                       }}
                     >
-                      {player.rank}
+                      {characterRank}
                     </div>
                     <div>
                       <div
@@ -1955,29 +1973,29 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                           fontSize: 18,
                         }}
                       >
-                        {player.name}
+                        {characterName}
                       </div>
                       <div className="qr-sub">
-                        Level {currentLevel} Adventurer ·{" "}
-                        {player.completed.length} deeds done
+                        Level {currentLevel} Adventurer
+                        {!usingRealBackend && ` · ${player.completed.length} deeds done`}
                       </div>
                       <div className="xpbar">
                         <div
                           className="xpfill"
                           style={{
-                            width: `${Math.round(((player.xp - xpForLevel(currentLevel)) / (xpForLevel(currentLevel + 1) - xpForLevel(currentLevel))) * 100)}%`,
+                            width: `${Math.round(((characterXp - xpForLevel(currentLevel)) / (xpForLevel(currentLevel + 1) - xpForLevel(currentLevel))) * 100)}%`,
                           }}
                         />
                       </div>
                       <div className="qr-sub">
-                        {player.xp - xpForLevel(currentLevel)}/
+                        {characterXp - xpForLevel(currentLevel)}/
                         {xpForLevel(currentLevel + 1) -
                           xpForLevel(currentLevel)}{" "}
-                        XP to Level {currentLevel + 1} · {player.xp} total XP
+                        XP to Level {currentLevel + 1} · {characterXp} total XP
                       </div>
                     </div>
                   </div>
-                  {nextRank && (
+                  {!usingRealBackend && nextRank && (
                     <div className="panel">
                       <b>
                         Rank Trial — {player.rank} → {nextRank}
@@ -2011,7 +2029,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                   <div className="mvc-wrap">
                     <div className="mvc-grid">
                       {STAT_KEYS.map((s) => {
-                        let [, , S] = tierForStat(player.stats[s]);
+                        let [, , S] = tierForStat(characterStats[s]);
                         return (
                           <button
                             key={s}
@@ -2027,7 +2045,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                               <StatIcon s={s} />
                             </span>
                             <span className="mvc-abbr">{s}</span>
-                            <span className="mvc-val">{player.stats[s]}</span>
+                            <span className="mvc-val">{characterStats[s]}</span>
                           </button>
                         );
                       })}
@@ -2035,11 +2053,11 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                     <div
                       className="mvc-detail"
                       style={{
-                        "--tc": tierForStat(player.stats[sheetStatTab])[2],
+                        "--tc": tierForStat(characterStats[sheetStatTab])[2],
                       }}
                     >
                       <div className="mvc-big">
-                        {player.stats[sheetStatTab]}
+                        {characterStats[sheetStatTab]}
                       </div>
                       <div className="mvc-dname">
                         <span className="mvc-dico">
@@ -2048,7 +2066,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                         {STAT_NAMES[sheetStatTab]}
                       </div>
                       <div className="mvc-tier">
-                        {tierForStat(player.stats[sheetStatTab])[1]} frame
+                        {tierForStat(characterStats[sheetStatTab])[1]} frame
                       </div>
                       <p className="mvc-lore">
                         {STAT_DESCRIPTIONS[sheetStatTab]}
@@ -2576,7 +2594,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                 ["party", "Party"],
                 ["tavern", "Tavern"],
                 ["hall", "Hall"],
-              ].map(([s, S]) => (
+              ].filter(([key]) => !barterStaging || !["party", "tavern"].includes(key)).map(([s, S]) => (
                 <button
                   key={s}
                   className={"tab " + (tab === s ? "on" : "")}
@@ -2691,7 +2709,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
               <div className="form-row">
                 <span className="form-label">Rank</span>
                 <div className="pick-row">
-                  {RANKS.map((s) => (
+                  {(barterStaging ? RANKS.slice(0, 2) : RANKS).map((s) => (
                     <button
                       key={s}
                       className={
@@ -2788,7 +2806,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                   })}
                 </div>
               </div>
-              <div className="form-row">
+              {!barterStaging && <div className="form-row">
                 <span className="form-label">Payment</span>
                 <div className="pick-row">
                   <button
@@ -2814,7 +2832,7 @@ import { questCompletionRewards } from "./questCompletionRewards.js";
                     Barter
                   </button>
                 </div>
-              </div>
+              </div>}
               {draftPosting.barter ? (
                 <input
                   className="field wood-field"

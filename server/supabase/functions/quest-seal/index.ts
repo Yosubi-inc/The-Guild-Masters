@@ -9,10 +9,6 @@
 import Stripe from "npm:stripe@17";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
-  apiVersion: "2024-06-20",
-});
-
 function supabaseAdmin() {
   return createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -36,7 +32,7 @@ async function callerProfile(req: Request) {
     .select("*")
     .eq("id", userData.user.id)
     .single();
-  return profile ?? null;
+  return profile ? { profile, userClient } : null;
 }
 
 const corsHeaders = {
@@ -56,8 +52,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  const caller = await callerProfile(req);
-  if (!caller) return json({ error: "unauthenticated" }, 401);
+  const session = await callerProfile(req);
+  if (!session) return json({ error: "unauthenticated" }, 401);
+  const { profile: caller, userClient } = session;
 
   const { posting_id, taker_id } = await req.json();
   if (!posting_id || !taker_id) return json({ error: "posting_id and taker_id are required" }, 400);
@@ -71,6 +68,13 @@ Deno.serve(async (req) => {
   if (!posting) return json({ error: "posting not found" }, 404);
   if (posting.employer_id !== caller.id) {
     return json({ error: "only the posting's employer may seal it" }, 403);
+  }
+  if (posting.is_barter) {
+    const { error } = await userClient.rpc("seal_barter_quest", {
+      p_posting_id: posting_id,
+      p_taker_id: taker_id,
+    });
+    return error ? json({ error: error.message }, 400) : json({ ok: true });
   }
   if (posting.status !== "open") {
     return json({ error: "posting is not open" }, 400);
@@ -91,6 +95,9 @@ Deno.serve(async (req) => {
     }
 
     try {
+      const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
+        apiVersion: "2024-06-20",
+      });
       await stripe.paymentIntents.capture(posting.payment_intent_id);
     } catch (err) {
       return json({ error: `payment capture failed: ${err.message}` }, 402);

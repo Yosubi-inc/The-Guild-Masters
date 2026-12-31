@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { supabase, supabaseEnabled } from "../supabaseClient.js";
+import { barterStaging, supabase, supabaseEnabled } from "../supabaseClient.js";
 
 const SupabaseAuthContext = createContext(null);
 
@@ -22,7 +22,8 @@ export function SupabaseAuthGate({ children }) {
     [onboardAge, setOnboardAge] = useState(false),
     [onboardName, setOnboardName] = useState(""),
     [idFile, setIdFile] = useState(null),
-    [onboardError, setOnboardError] = useState("");
+    [onboardError, setOnboardError] = useState(""),
+    [signInError, setSignInError] = useState("");
 
   let loadProfile = async (userId) => {
     let { data } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
@@ -75,17 +76,44 @@ export function SupabaseAuthGate({ children }) {
           <p className="gate-copy">
             Real quests. Real neighbors. Real progression. Sign in to begin.
           </p>
-          <button
-            className="btn gold"
-            onClick={() =>
-              supabase.auth.signInWithOAuth({
-                provider: "google",
-                options: { redirectTo: window.location.origin + window.location.pathname },
-              })
-            }
-          >
-            Continue with Google
-          </button>
+          {barterStaging ? (
+            <form
+              className="set-grid"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                setSignInError("");
+                const credentials = new FormData(event.currentTarget);
+                const { error } = await supabase.auth.signInWithPassword({
+                  email: credentials.get("email"),
+                  password: credentials.get("password"),
+                });
+                if (error) setSignInError(error.message);
+              }}
+            >
+              <label>
+                Email
+                <input className="field" name="email" type="email" autoComplete="username" required />
+              </label>
+              <label>
+                Password
+                <input className="field" name="password" type="password" autoComplete="current-password" required />
+              </label>
+              {signInError && <p role="alert" className="fine">{signInError}</p>}
+              <button className="btn gold" type="submit">Sign in to staging</button>
+            </form>
+          ) : (
+            <button
+              className="btn gold"
+              onClick={() =>
+                supabase.auth.signInWithOAuth({
+                  provider: "google",
+                  options: { redirectTo: window.location.origin + window.location.pathname },
+                })
+              }
+            >
+              Continue with Google
+            </button>
+          )}
         </div>
       </div>
     );
@@ -107,7 +135,7 @@ export function SupabaseAuthGate({ children }) {
         setOnboardError(insertErr.message);
         return;
       }
-      if (idFile) {
+      if (!barterStaging && idFile) {
         let path = `${session.user.id}/${Date.now()}-${idFile.name}`;
         let { error: uploadErr } = await supabase.storage
           .from("id-verifications")
@@ -144,16 +172,20 @@ export function SupabaseAuthGate({ children }) {
             />
             <span>I confirm I am 18 years or older</span>
           </label>
-          <label className="field-label">
-            Government ID (optional now, required for D+ rank — reviewed
-            manually by guild staff, never shown to other adventurers)
-          </label>
-          <input
-            className="field"
-            type="file"
-            accept="image/*,.pdf"
-            onChange={(e) => setIdFile(e.target.files?.[0] ?? null)}
-          />
+          {!barterStaging && (
+            <>
+              <label className="field-label">
+                Government ID (optional now, required for D+ rank — reviewed
+                manually by guild staff, never shown to other adventurers)
+              </label>
+              <input
+                className="field"
+                type="file"
+                accept="image/*,.pdf"
+                onChange={(e) => setIdFile(e.target.files?.[0] ?? null)}
+              />
+            </>
+          )}
           {onboardError && <p className="fine">{onboardError}</p>}
           <button className="btn gold" onClick={submitOnboarding}>
             Take the Guild Oath

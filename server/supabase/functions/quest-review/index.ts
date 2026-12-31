@@ -16,9 +16,6 @@
 import Stripe from "npm:stripe@17";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
-  apiVersion: "2024-06-20",
-});
 
 function supabaseAdmin() {
   return createClient(
@@ -94,6 +91,9 @@ Deno.serve(async (req) => {
   const takerCutCents = posting.scrip * 100;
   const totalChargeCents = Math.round(takerCutCents * 1.03);
 
+  const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
+    apiVersion: "2024-06-20",
+  });
   let paymentIntent;
   try {
     paymentIntent = await stripe.paymentIntents.create({
